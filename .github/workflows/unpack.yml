@@ -1,0 +1,33 @@
+
+name: Extract Flutter project
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Extract project files
+        run: |
+          mkdir -p _unpack
+          unzip -q my_notes_firebase_connected_source.zip -d _unpack
+          cp -a _unpack/mynotes_source_v1/. .
+          rm -rf _unpack
+          rm -f my_notes_firebase_connected_source.zip
+
+      - name: Save extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Extract Flutter project files"
+            git push
+          fi
