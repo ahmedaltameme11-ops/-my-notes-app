@@ -1,0 +1,53 @@
+
+name: Create permanent Android signing key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  create-key:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Generate signing key
+        run: |
+          PASSWORD=$(openssl rand -hex 24)
+          keytool -genkeypair -v \
+            -keystore upload-keystore.jks \
+            -storetype JKS \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -alias upload \
+            -storepass "$PASSWORD" \
+            -keypass "$PASSWORD" \
+            -dname "CN=My Notes, OU=Mobile, O=My Notes, L=Basra, ST=Basra, C=IQ"
+
+          base64 -w 0 upload-keystore.jks > keystore-base64.txt
+          printf '%s' "$PASSWORD" > keystore-password.txt
+
+          keytool -list -v \
+            -keystore upload-keystore.jks \
+            -alias upload \
+            -storepass "$PASSWORD" > certificate-info.txt
+
+          grep "SHA1:" certificate-info.txt > sha1.txt
+
+      - name: Upload signing files
+        uses: actions/upload-artifact@v4
+        with:
+          name: permanent-signing-key
+          path: |
+            upload-keystore.jks
+            keystore-base64.txt
+            keystore-password.txt
+            sha1.txt
+          retention-days: 1
