@@ -3,6 +3,13 @@ name: Build My Notes APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/build-apk.yml'
 
 permissions:
   contents: read
@@ -12,68 +19,61 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Get project
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Flutter
+      - name: Preserve Firebase configuration
+        run: |
+          test -f android/app/google-services.json
+          cp android/app/google-services.json /tmp/google-services.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
 
-      - name: Generate Android project files
+      - name: Generate Android project
         run: |
-          mkdir -p /tmp/android_template
           flutter create --platforms=android --org com.mynotes --project-name app /tmp/android_template
           rm -rf android
           cp -a /tmp/android_template/android ./android
-
-      - name: Restore Firebase configuration
-        run: |
           mkdir -p android/app
-          cp android/app/google-services.json /tmp/google-services.json 2>/dev/null || true
-          if [ -f /tmp/google-services.json ]; then
-            cp /tmp/google-services.json android/app/google-services.json
-          fi
+          cp /tmp/google-services.json android/app/google-services.json
 
-      - name: Configure package and Firebase
+      - name: Configure Google Services
         run: |
-          sed -i 's/com\.mynotes\.app/com.mynotes.app/g' android/app/build.gradle.kts android/app/build.gradle 2>/dev/null || true
-          mkdir -p android/app/src/main
-          cat > android/app/src/main/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <application
-                  android:label="ملاحظاتي"
-                  android:name="${applicationName}"
-                  android:icon="@mipmap/ic_launcher">
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true"
-                      android:launchMode="singleTop"
-                      android:theme="@style/LaunchTheme"
-                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-                      android:hardwareAccelerated="true"
-                      android:windowSoftInputMode="adjustResize">
-                      <meta-data
-                          android:name="io.flutter.embedding.android.NormalTheme"
-                          android:resource="@style/NormalTheme" />
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
-                      </intent-filter>
-                  </activity>
-                  <meta-data
-                      android:name="flutterEmbedding"
-                      android:value="2" />
-              </application>
-          </manifest>
-          EOF
-          find android/app/src/main/kotlin -name MainActivity.kt -exec sed -i 's/^package .*/package com.mynotes.app/' {} \;
-          mkdir -p android/app/src/main/kotlin/com/mynotes/app
-          if [ ! -f android/app/src/main/kotlin/com/mynotes/app/MainActivity.kt ]; then
-            printf 'package com.mynotes.app\n\nimport io.flutter.embedding.android.FlutterActivity\n\nclass MainActivity: FlutterActivity()\n' > android/app/src/main/kotlin/com/mynotes/app/MainActivity.kt
-          fi
+          python3 - <<'PY'
+          from pathlib import Path
 
-      - name: Get dependencies
+          settings = list(Path("android").glob("settings.gradle*"))[0]
+          app = list(Path("android/app").glob("build.gradle*"))[0]
+
+          s = settings.read_text()
+          if "com.google.gms.google-services" not in s:
+              if settings.suffix == ".kts":
+                  line = '    id("com.google.gms.google-services") version "4.4.2" apply false\n'
+              else:
+                  line = '    id "com.google.gms.google-services" version "4.4.2" apply false\n'
+              s = s.replace("plugins {\n", "plugins {\n" + line, 1)
+              settings.write_text(s)
+
+          a = app.read_text()
+          if "com.google.gms.google-services" not in a:
+              if app.suffix == ".kts":
+                  line = '    id("com.google.gms.google-services")\n'
+              else:
+                  line = '    id "com.google.gms.google-services"\n'
+              a = a.replace("plugins {\n", "plugins {\n" + line, 1)
+              app.write_text(a)
+          PY
+
+      - name: Install dependencies
         run: flutter pub get
 
       - name: Build APK
@@ -82,5 +82,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: my-notes-apk
+          name: my-notes-android
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
