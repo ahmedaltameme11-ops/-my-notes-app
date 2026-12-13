@@ -74,18 +74,18 @@ jobs:
           PY
 
 
+
       - name: Skip failing Google Sign-In lint task
         run: |
           python3 - <<'PY'
           from pathlib import Path
 
-          candidates = [
-              Path("android/build.gradle.kts"),
-              Path("android/build.gradle")
-          ]
-          root = next((p for p in candidates if p.exists()), None)
-          if root is None:
-              raise SystemExit("Android root Gradle file not found")
+          root = Path("android/build.gradle.kts")
+          if not root.exists():
+              root = Path("android/build.gradle")
+
+          if not root.exists():
+              raise SystemExit("Android Gradle file not found")
 
           block = """
           subprojects {
@@ -100,9 +100,11 @@ jobs:
           """
 
           content = root.read_text()
-          if "Skip failing Google Sign-In lint task" not in content:
+          marker = "// Skip failing Google Sign-In lint task"
+
+          if marker not in content:
               root.write_text(
-                  content + "\\n// Skip failing Google Sign-In lint task\\n" + block
+                  content + "\n\n" + marker + "\n" + block + "\n"
               )
           PY
 
