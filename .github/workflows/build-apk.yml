@@ -1,0 +1,86 @@
+
+name: Build My Notes APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Get project
+        uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Generate Android project files
+        run: |
+          mkdir -p /tmp/android_template
+          flutter create --platforms=android --org com.mynotes --project-name app /tmp/android_template
+          rm -rf android
+          cp -a /tmp/android_template/android ./android
+
+      - name: Restore Firebase configuration
+        run: |
+          mkdir -p android/app
+          cp android/app/google-services.json /tmp/google-services.json 2>/dev/null || true
+          if [ -f /tmp/google-services.json ]; then
+            cp /tmp/google-services.json android/app/google-services.json
+          fi
+
+      - name: Configure package and Firebase
+        run: |
+          sed -i 's/com\.mynotes\.app/com.mynotes.app/g' android/app/build.gradle.kts android/app/build.gradle 2>/dev/null || true
+          mkdir -p android/app/src/main
+          cat > android/app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="ملاحظاتي"
+                  android:name="${applicationName}"
+                  android:icon="@mipmap/ic_launcher">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTop"
+                      android:theme="@style/LaunchTheme"
+                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+                      android:hardwareAccelerated="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <meta-data
+                          android:name="io.flutter.embedding.android.NormalTheme"
+                          android:resource="@style/NormalTheme" />
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <meta-data
+                      android:name="flutterEmbedding"
+                      android:value="2" />
+              </application>
+          </manifest>
+          EOF
+          find android/app/src/main/kotlin -name MainActivity.kt -exec sed -i 's/^package .*/package com.mynotes.app/' {} \;
+          mkdir -p android/app/src/main/kotlin/com/mynotes/app
+          if [ ! -f android/app/src/main/kotlin/com/mynotes/app/MainActivity.kt ]; then
+            printf 'package com.mynotes.app\n\nimport io.flutter.embedding.android.FlutterActivity\n\nclass MainActivity: FlutterActivity()\n' > android/app/src/main/kotlin/com/mynotes/app/MainActivity.kt
+          fi
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: my-notes-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
